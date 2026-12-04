@@ -526,6 +526,10 @@ document.addEventListener("click", e => { const bp = $("#bpanel"); if (!bp || bp
 
 /* ============ menu Update (daftar pembaruan aplikasi) ============ */
 const UPDATES = [
+  ["4 Des 2026", "Laba cepat", [
+    "Keuangan → Ringkasan: kartu 'Laba cepat' menampilkan laba pasti, laba berjalan (sudah/belum dibayar) dan perkiraan total, per bulan ini atau semua waktu.",
+    "Order yang modalnya belum diisi diberi tanda 'Modal belum diisi' dan labanya '?' (tidak ikut dihitung). Klik baris untuk membuka invoice.",
+  ]],
   ["17 Nov 2026", "Notifikasi, refund, resi & log", [
     "Lonceng notifikasi di pojok kanan atas: order baru, order mirip/duplikat, stok menipis, order siap ditagih pelunasan.",
     "Peringatan order sama persis (pelanggan + produk): bisa pilih 'order berbeda' atau 'duplikat' (batalkan yang terbaru).",
@@ -1427,6 +1431,28 @@ function customerForm(c = {}) {
   });
 }
 
+/* ============ laba cepat (keuangan) ============ */
+let qkScope = "month", qkOpen = false;
+function quickCard(f) {
+  const q = f.quick, sc = q.scopes[qkScope], total = sc.pasti + sc.paid.profit + sc.unpaid.profit;
+  const list = q.orders.filter(o => qkScope === "all" || o.m === q.month);
+  const ST = { baru: "Baru", dikerjakan: "Dibelikan", siap: "Siap Dikirim", selesai: "Selesai" };
+  const row = (lbl, hint, val, cls = "") => `<tr><td>${lbl}<div class="muted sm">${hint}</div></td><td class="num"><b class="${cls}">${val}</b></td></tr>`;
+  return `<div class="card" style="margin-bottom:14px;border-color:var(--primary)"><div class="row"><h2 style="margin:0">⚡ Laba cepat</h2><span class="spacer"></span>
+    <select class="input" id="qkScope" style="width:auto"><option value="month" ${qkScope === "month" ? "selected" : ""}>Bulan ini (${MONTHS_ID[+q.month.slice(5) - 1]})</option><option value="all" ${qkScope === "all" ? "selected" : ""}>Semua waktu</option></select></div>
+    <table style="margin-top:8px">
+      ${row("✅ Laba pasti", "order lunas dan Selesai, sudah dikurangi operasional · aman untuk gaji", fmt(sc.pasti))}
+      ${row("🛒 Laba berjalan — sudah dibayar", `${sc.paid.n} order sudah DP/lunas, barang belum Selesai`, fmt(sc.paid.profit))}
+      ${row("⏳ Laba berjalan — belum dibayar", `${sc.unpaid.n} order belum ada pembayaran · masih berisiko batal`, fmt(sc.unpaid.profit))}
+      <tr style="border-top:2px solid var(--text)"><td><b>Perkiraan total</b><div class="muted sm">jangan dibagi sebagai gaji sebelum jadi laba pasti</div></td><td class="num"><b style="font-size:20px">${fmt(total)}</b></td></tr></table>
+    ${sc.unknown.n ? `<p style="margin:10px 0 0;padding:8px 12px;border:2px dashed var(--accent);border-radius:12px">⚠ <b>${sc.unknown.n} order</b> (penjualan ${fmt(sc.unknown.total)}) <b>belum ada modalnya</b>, jadi keuntungannya belum diketahui dan <b>tidak ikut dihitung</b> di atas. Isi modalnya agar laba lengkap.</p>` : ""}
+    <details style="margin-top:10px" ${qkOpen ? "open" : ""} id="qkDet"><summary><b>Rincian order berjalan (${list.length})</b></summary>
+      <div class="table-wrap" style="margin-top:8px"><table><tr><th>Invoice</th><th>Pelanggan</th><th>Status</th><th class="num">Penjualan</th><th class="num">Modal</th><th class="num">Laba</th></tr>
+      ${list.map(o => `<tr data-qo="${o.id}" style="cursor:pointer"><td><b>${esc(o.number)}</b></td><td>${esc(o.customer)}</td><td>${ST[o.status] || o.status}${o.dibayar ? "" : ' <span class="muted sm">· belum bayar</span>'}</td><td class="num">${fmt(o.total)}</td>
+        <td class="num">${o.nocost ? `<span class="badge" style="background:#fff4d6">Modal belum diisi</span>` : fmt(o.hpp)}</td><td class="num">${o.profit === null ? "<b>?</b>" : `<b>${fmt(o.profit)}</b>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Tidak ada order berjalan.</td></tr>`}</table></div>
+      <p class="muted sm" style="margin:6px 0 0">Klik baris untuk membuka invoice dan mengisi modal (Edit invoice). Order bertanda "?" belum diketahui labanya.</p></details></div>`;
+}
+
 /* ============ keuangan ============ */
 /* ============ file Excel (.xlsx) tanpa library ============ */
 const XLSX_CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -1549,7 +1575,8 @@ async function vFinance() {
     const tot = f.months.reduce((a, x) => ({ rev: a.rev + x.rev, net: a.net + x.net, ops: a.ops + x.ops, hpp: a.hpp + x.hpp }), { rev: 0, net: 0, ops: 0, hpp: 0 });
     const cmax = Math.max(1, ...f.by_country.map(x => x.revenue));
     body = (f.warn.no_cost ? `<div class="card" style="border-color:var(--accent);margin-bottom:12px">⚠ Ada <b>${f.warn.no_cost}</b> item order yang modalnya belum diisi (Rp 0), jadi laba terlihat lebih besar dari sebenarnya. Isi kolom Modal saat input order jastip, atau <button class="btn sm" id="fApply">Terapkan modal dari Master Produk</button></div>` : "")
-      + `<div class="grid cards4">${stat("Total uang di tangan (estimasi)", P.total_kas, "modal tersedia + laba belum dibagi", "pk")}${stat("Modal tersedia (estimasi)", P.modal_tersedia, `Modal disetor ${fmt(P.setoran)}`)}
+      + quickCard(f)
+      + `<div class="grid cards4" style="margin-top:14px">${stat("Total uang di tangan (estimasi)", P.total_kas, "modal tersedia + laba belum dibagi", "pk")}${stat("Modal tersedia (estimasi)", P.modal_tersedia, `Modal disetor ${fmt(P.setoran)}`)}
       ${stat("Laba belum dibagi", P.kas_laba, `Gaji sudah dibayar ${fmt(P.gaji_dibayar)}`)}${stat("Dana customer (tertahan)", P.dp_tertahan, `${P.open_orders - P.held_orders} order belum lunas${P.held_orders ? ` · ${P.held_orders} lunas tapi belum Selesai` : ""}`)}
       ${stat("Modal tertanam", P.stok + P.hpp_open, `Stok ${fmt(P.stok)} · jastip berjalan ${fmt(P.hpp_open)}`)}${stat("Piutang (sisa tagihan)", P.piutang, "")}</div>
       <div class="card" style="margin-top:14px"><h2>Grafik ${f.year}</h2>${yearChart(f.months)}
@@ -1582,6 +1609,8 @@ async function vFinance() {
   }
   $("#view").innerHTML = bar + body;
   $$("[data-t]").forEach(b => b.onclick = () => { finTab = b.dataset.t; vFinance(); });
+  const qs = $("#qkScope"); if (qs) qs.onchange = () => { qkScope = qs.value; qkOpen = $("#qkDet").open; vFinance(); };
+  $$("[data-qo]").forEach(r => r.onclick = () => { qkOpen = true; openInvoice(+r.dataset.qo); });
   const fa = $("#fApply"); if (fa) fa.onclick = guard(async () => {
     if (!confirm("Isi modal semua item order lama yang masih Rp 0 dengan modal dari Master Produk (cocok kode + deskripsi)? Hanya item dengan modal 0 yang diubah.")) return;
     const r = await api("POST", "/api/finance/apply-master-cost", {}); toast(`${r.updated} item terisi. Sisa modal Rp 0: ${r.left} item`); vFinance();

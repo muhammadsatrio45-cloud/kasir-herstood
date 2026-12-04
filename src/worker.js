@@ -492,11 +492,19 @@ async function financeData(env, year) {
   const by_country = await all(env, `SELECT CASE WHEN oi.country='' THEN '-' ELSE oi.country END country, SUM(oi.qty) qty, SUM(oi.price*oi.qty) revenue FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE ${Y} GROUP BY 1 ORDER BY revenue DESC`, String(year));
   const top = await all(env, `SELECT oi.code, oi.name, SUM(oi.qty) qty, SUM(oi.price*oi.qty) revenue FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE ${Y} GROUP BY oi.code, lower(oi.name) ORDER BY qty DESC LIMIT 8`, String(year));
   const inc = await one(env, "SELECT COUNT(DISTINCT incident_id) n, COALESCE(SUM(amount),0) total FROM expenses WHERE incident_id IS NOT NULL AND substr(date,1,4)=?", String(year));
+  // ---- laba cepat: laba pasti (sudah diakui) + laba berjalan dari order yang belum selesai/lunas
+  const curM = todayWib().slice(0, 7);
+  const run = await all(env, `SELECT o.id,o.number,o.customer_name customer,o.status,o.paid,o.paid_amount,o.total,o.refund,o.created_at, COALESCE(SUM(oi.cost*oi.qty),0) hpp, COALESCE(SUM(CASE WHEN oi.cost=0 THEN 1 ELSE 0 END),0) nocost FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.status!='batal' AND NOT ${REC} GROUP BY o.id ORDER BY o.id DESC`);
+  const runOrders = run.map(o => ({ id: o.id, number: o.number, customer: o.customer, status: o.status, paid: o.paid, paid_amount: o.paid_amount, total: o.total - o.refund, hpp: o.hpp, nocost: o.nocost, profit: o.nocost ? null : o.total - o.refund - o.hpp, m: o.created_at.slice(0, 7), dibayar: o.paid_amount > 0 }));
+  const qsum = (scope) => { const l = runOrders.filter(o => scope === "all" || o.m === curM), g = f => l.filter(f), sum = a => a.reduce((s, o) => s + o.profit, 0);
+    const known = g(o => o.profit !== null), unk = g(o => o.profit === null);
+    return { pasti: scope === "all" ? cumNet : netOf(curM), paid: { n: known.filter(o => o.dibayar).length, profit: sum(known.filter(o => o.dibayar)) }, unpaid: { n: known.filter(o => !o.dibayar).length, profit: sum(known.filter(o => !o.dibayar)) }, unknown: { n: unk.length, total: unk.reduce((s, o) => s + o.total, 0) } }; };
+  const quick = { month: curM, scopes: { month: qsum("month"), all: qsum("all") }, orders: runOrders.slice(0, 300) };
   const years = [...new Set([String(year), ...allMonths.map(m => m.slice(0, 4))])].sort();
   return {
     year, years, people, capital_pct: capPct, months, by_country, top, capital: capRows, payments: payRows, payroll,
     pot: { setoran, tambah_modal: tambahModal, stok, hpp_open: hppOpen, dp_tertahan: open.dp, piutang: open.piutang, open_orders: open.n, held_orders: open.held_n, held_total: open.held, cum_net: cumNet, kas_laba: kasLaba, gaji_dibayar: gajiDibayar, modal_tersedia: modalTersedia, total_kas: modalTersedia + Math.max(0, kasLaba) },
-    incidents: { count: inc.n, total: inc.total },
+    incidents: { count: inc.n, total: inc.total }, quick,
     warn: { no_cost: noCost },
   };
 }
