@@ -722,6 +722,22 @@ async function hRefundUndo(c, id, pid) {
   ]);
   return loadOrder(c.env, id);
 }
+async function hPaymentEdit(c, id, pid) {
+  const o = await loadOrder(c.env, id), p = await one(c.env, "SELECT * FROM payments WHERE id=? AND order_id=? AND kind!='refund'", pid, id);
+  if (!p) throw new ApiError("Catatan pembayaran tidak ditemukan", 404);
+  if (o.status === "batal") throw new ApiError("Order sudah dibatalkan");
+  const amount = toInt(c.body.amount);
+  if (amount <= 0) throw new ApiError("Nominal harus lebih dari 0");
+  const newPaid = o.paid_amount - p.amount + amount;
+  if (newPaid > o.total) throw new ApiError(`Total pembayaran (${newPaid}) melebihi total invoice (${o.total})`);
+  if (newPaid - (o.refund || 0) < 0) throw new ApiError("Total pembayaran lebih kecil dari refund yang tercatat. Hapus refund dulu.");
+  const full = newPaid >= o.total ? 1 : 0, t = nowIso();
+  await c.env.DB.batch([
+    st(c.env, "UPDATE payments SET amount=?, cash_received=? WHERE id=?", amount, p.method === "Tunai" ? amount : 0, pid),
+    st(c.env, "UPDATE orders SET paid_amount=?, paid=?, paid_at=CASE WHEN ?=1 THEN COALESCE(paid_at,?) ELSE NULL END WHERE id=?", newPaid, full, full, t, id),
+  ]);
+  return loadOrder(c.env, id);
+}
 async function hApplyMasterCost(c) {
   const r = await c.env.DB.prepare("UPDATE order_items SET cost=(SELECT p.cost FROM products p WHERE lower(p.name)=lower(order_items.name) AND p.code=order_items.code AND p.cost>0 ORDER BY p.id LIMIT 1) WHERE cost=0 AND EXISTS (SELECT 1 FROM products p WHERE lower(p.name)=lower(order_items.name) AND p.code=order_items.code AND p.cost>0)").run();
   const left = (await one(c.env, "SELECT COUNT(*) n FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status!='batal' AND oi.cost=0")).n;
@@ -734,6 +750,7 @@ const ACT = [
   ["DELETE", /^\/api\/orders\/(\d+)$/, (b, r) => `Hapus invoice ${r}`],
   ["POST", /^\/api\/orders\/(\d+)\/refund$/, (b, r) => `Refund ${r} Rp ${toInt(b.amount)}`],
   ["DELETE", /^\/api\/orders\/(\d+)\/refund\/(\d+)$/, (b, r) => `Hapus refund ${r}`],
+  ["PUT", /^\/api\/orders\/(\d+)\/payments\/(\d+)$/, (b, r) => `Ubah pembayaran ${r} jadi Rp ${toInt(b.amount)}`],
   ["POST", /^\/api\/orders\/(\d+)\/incident$/, (b, r) => `Catat ${INC_KINDS[b.kind] || "kesalahan"} ${r}`], ["POST", /^\/api\/incidents\/(\d+)\/done$/, () => "Tandai kirim ulang selesai"],
   ["POST", /^\/api\/products$/, b => `Tambah master produk ${b.name || ""}`], ["PUT", /^\/api\/products\/(\d+)$/, b => `Ubah master produk ${b.name || ""}`], ["DELETE", /^\/api\/products\/(\d+)$/, () => "Hapus master produk"],
   ["POST", /^\/api\/inventory$/, b => `Tambah inventory ${b.name || ""}`], ["PUT", /^\/api\/inventory\/(\d+)$/, b => `Ubah inventory ${b.name || ""}`], ["DELETE", /^\/api\/inventory\/(\d+)$/, () => "Hapus inventory"],
@@ -759,7 +776,7 @@ const ROUTES = [
   ["POST", /^\/api\/payroll$/, hPayrollCreate, "admin"], ["DELETE", /^\/api\/payroll\/(\d+)$/, hPayrollDelete, "admin"], ["GET", /^\/api\/order-rows$/, hOrderRows, "user"],
   ["GET", /^\/api\/inventory$/, hInvList, "user"], ["POST", /^\/api\/inventory$/, hInvCreate, "user"], ["PUT", /^\/api\/inventory\/(\d+)$/, hInvUpdate, "user"],
   ["POST", /^\/api\/inventory\/(\d+)\/stock$/, hInvStock, "user"], ["DELETE", /^\/api\/inventory\/(\d+)$/, hInvDelete, "user"], ["GET", /^\/api\/inventory\/(\d+)\/moves$/, hInvMoves, "user"],
-  ["POST", /^\/api\/login$/, hLogin, null], ["GET", /^\/api\/public-settings$/, hPublicSettings, null], ["GET", /^\/api\/track$/, hTrack, null], ["GET", /^\/api\/notifications$/, hNotif, "user"], ["POST", /^\/api\/orders\/(\d+)\/refund$/, hRefund, "user"], ["DELETE", /^\/api\/orders\/(\d+)\/refund\/(\d+)$/, hRefundUndo, "user"], ["POST", /^\/api\/orders\/(\d+)\/incident$/, hIncidentCreate, "user"], ["POST", /^\/api\/incidents\/(\d+)\/done$/, hIncidentDone, "user"], ["POST", /^\/api\/finance\/apply-master-cost$/, hApplyMasterCost, "admin"], ["GET", /^\/api\/activity$/, hActivity, "admin"], ["POST", /^\/api\/notifications\/dup-ok$/, hDupOk, "user"],
+  ["POST", /^\/api\/login$/, hLogin, null], ["GET", /^\/api\/public-settings$/, hPublicSettings, null], ["GET", /^\/api\/track$/, hTrack, null], ["GET", /^\/api\/notifications$/, hNotif, "user"], ["POST", /^\/api\/orders\/(\d+)\/refund$/, hRefund, "user"], ["DELETE", /^\/api\/orders\/(\d+)\/refund\/(\d+)$/, hRefundUndo, "user"], ["PUT", /^\/api\/orders\/(\d+)\/payments\/(\d+)$/, hPaymentEdit, "user"], ["POST", /^\/api\/orders\/(\d+)\/incident$/, hIncidentCreate, "user"], ["POST", /^\/api\/incidents\/(\d+)\/done$/, hIncidentDone, "user"], ["POST", /^\/api\/finance\/apply-master-cost$/, hApplyMasterCost, "admin"], ["GET", /^\/api\/activity$/, hActivity, "admin"], ["POST", /^\/api\/notifications\/dup-ok$/, hDupOk, "user"],
   ["POST", /^\/api\/logout$/, hLogout, "user"], ["GET", /^\/api\/bootstrap$/, hBootstrap, "user"],
   ["GET", /^\/api\/products$/, hProductsList, "user"], ["POST", /^\/api\/products$/, hProductCreate, "user"],
   ["PUT", /^\/api\/products\/(\d+)$/, hProductUpdate, "user"], ["DELETE", /^\/api\/products\/(\d+)$/, hProductDelete, "user"],
