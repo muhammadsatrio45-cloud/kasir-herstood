@@ -39,9 +39,10 @@ async function checkPw(pw, stored) {
 }
 
 /* ---------- init (buat tabel + akun admin pertama) ---------- */
-let initP = null;
-function ensureInit(env) {
-  if (!initP) initP = (async () => {
+let inited = false;
+async function ensureInit(env) {
+  if (inited) return;
+  const initOnce = async () => {
     await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
     for (const t of ["products", "order_items"]) { // migrasi database lama: tambah kolom kode produk
       const cols = (await all(env, `PRAGMA table_info(${t})`)).map(r => r.name);
@@ -59,8 +60,10 @@ function ensureInit(env) {
     if (!(await one(env, "SELECT id FROM users LIMIT 1")) && env.ADMIN_PASSWORD) {
       await run(env, "INSERT INTO users(username,name,password,role,must_change) VALUES('admin','Administrator',?,'admin',0)", await hashPw(String(env.ADMIN_PASSWORD)));
     }
-  })().catch(e => { initP = null; throw e; });
-  return initP;
+  };
+  // tidak boleh menyimpan Promise antar request (aturan Cloudflare Workers); jalankan per request sampai sekali berhasil
+  try { await initOnce(); } catch (e) { await initOnce(); } // ulangi sekali bila 2 request menginisialisasi bersamaan
+  inited = true;
 }
 
 async function getSettings(env) {
