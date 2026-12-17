@@ -526,6 +526,9 @@ document.addEventListener("click", e => { const bp = $("#bpanel"); if (!bp || bp
 
 /* ============ menu Update (daftar pembaruan aplikasi) ============ */
 const UPDATES = [
+  ["17 Des 2026", "Hapus refund", [
+    "Refund yang salah catat sekarang bisa dihapus: buka invoice, klik tombol '✕ Hapus refund' (admin & kasir). Penjualan dan kas kembali seperti sebelum refund.",
+  ]],
   ["4 Des 2026", "Laba cepat", [
     "Keuangan → Ringkasan: kartu 'Laba cepat' menampilkan laba pasti, laba berjalan (sudah/belum dibayar) dan perkiraan total, per bulan ini atau semua waktu.",
     "Order yang modalnya belum diisi diberi tanda 'Modal belum diisi' dan labanya '?' (tidak ikut dihitung). Klik baris untuk membuka invoice.",
@@ -1116,6 +1119,7 @@ const openInvoice = guard(async (id) => {
         ${o.status !== "batal" && o.status !== "selesai" ? `<button class="btn sec" id="iCancel">Batalkan</button>` : ""}
         ${o.status !== "batal" ? `<button class="btn sec" id="iIncident">⚠ Catat kesalahan kirim</button>` : ""}
         ${isStaff() && o.status !== "batal" && o.paid_amount - (o.refund || 0) > 0 ? `<button class="btn sec" id="iRefund">↩ Refund</button>` : ""}
+        ${isStaff() ? (o.payments || []).filter(p => p.kind === "refund").map(p => `<button class="btn danger sm" data-rfdel="${p.id}">✕ Hapus refund ${fmt(-p.amount)}</button>`).join("") : ""}
         ${isStaff() ? `<button class="btn danger sm" id="iDel">Hapus</button>` : ""}
       </div>`, "mid");
     $("#iIncident", m)?.addEventListener("click", () => incidentForm(o, async () => { o = await api("GET", "/api/orders/" + o.id); draw(); }));
@@ -1126,6 +1130,11 @@ const openInvoice = guard(async (id) => {
       if (!a || a <= 0) return; const why = prompt("Alasan refund (opsional):", "") || "";
       if (!confirm(`Catat refund ${fmt(a)} untuk ${o.number}? Uang keluar dari kas dan penjualan order ini berkurang ${fmt(a)}.`)) return;
       o = await api("POST", "/api/orders/" + o.id + "/refund", { amount: a, note: why }); toast("Refund tercatat"); if (S.view === "order") loadOrders(); draw();
+    }));
+    $$("[data-rfdel]", m).forEach(b => b.onclick = guard(async () => {
+      const p = o.payments.find(x => x.id === +b.dataset.rfdel); if (!p) return;
+      if (!confirm(`Hapus catatan refund ${fmt(-p.amount)} dari ${o.number}? Uang dianggap tidak jadi dikembalikan, penjualan dan kas order ini kembali seperti sebelum refund.`)) return;
+      o = await api("DELETE", "/api/orders/" + o.id + "/refund/" + p.id); toast("Refund dihapus"); if (S.view === "order") loadOrders(); refreshSummary(); draw();
     }));
     $("#iClose", m).onclick = closeModal;
     $$("[data-pm]", m).forEach(c => c.onclick = () => { payAmt = $("#iAmt", m)?.value ?? null; payDate = $("#iPayDate", m)?.value || payDate; payMethod = c.dataset.pm; draw(); });
