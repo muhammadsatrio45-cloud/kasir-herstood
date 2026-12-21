@@ -55,6 +55,8 @@ async function ensureInit(env) {
     const eCols = (await all(env, "PRAGMA table_info(expenses)")).map(r => r.name);
     if (!eCols.includes("incident_id")) await run(env, "ALTER TABLE expenses ADD COLUMN incident_id INTEGER");
     await run(env, "INSERT OR IGNORE INTO settings(key,value) SELECT 'gate_id', CAST(COALESCE(MAX(id),0) AS TEXT) FROM orders"); // order lama (sebelum aturan laba-saat-selesai) tetap diakui saat lunas
+    // produk di order aktif harus selalu ada di master (isi ulang yang hilang)
+    await run(env, "INSERT INTO products(name,category,price,cost,dp,stock,active,country,code) SELECT oi.name,'Umum',oi.price,oi.cost,oi.dp,NULL,1,oi.country,oi.code FROM order_items oi JOIN (SELECT MAX(i.id) mid FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status!='batal' AND i.inv_id IS NULL GROUP BY lower(i.name), i.code) x ON x.mid=oi.id WHERE NOT EXISTS(SELECT 1 FROM products p WHERE lower(p.name)=lower(oi.name) AND p.code=oi.code)");
     await env.DB.batch(Object.entries(DEFAULT_SETTINGS).map(([k, v]) => st(env, "INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", k, JSON.stringify(v))));
     if (!(await one(env, "SELECT id FROM customers LIMIT 1"))) await run(env, "INSERT INTO customers(name,phone) VALUES('Umum','')");
     if (!(await one(env, "SELECT id FROM users LIMIT 1")) && env.ADMIN_PASSWORD) {
@@ -144,7 +146,14 @@ async function hProductUpdate(c, id) {
   if (!r) throw new ApiError("Produk tidak ditemukan", 404);
   return r;
 }
-const hProductDelete = async (c, id) => { await run(c.env, "DELETE FROM products WHERE id=?", id); return { ok: true }; };
+const hProductDelete = async (c, id) => {
+  const p = await one(c.env, "SELECT * FROM products WHERE id=?", id);
+  if (!p) return { ok: true };
+  // produk yang masih dipakai order aktif (belum batal) tidak boleh dihapus dari master
+  const used = await all(c.env, "SELECT DISTINCT o.number FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status!='batal' AND oi.inv_id IS NULL AND (oi.product_id=? OR (lower(oi.name)=lower(?) AND oi.code=?)) ORDER BY o.id DESC", id, p.name, p.code);
+  if (used.length) throw new ApiError(`Produk "${p.name}" tidak bisa dihapus karena masih dipakai di order: ${used.slice(0, 5).map(r => r.number).join(", ")}${used.length > 5 ? ` dan ${used.length - 5} lainnya` : ""}. Hapus atau batalkan order itu dulu.`, 409);
+  await run(c.env, "DELETE FROM products WHERE id=?", id); return { ok: true };
+};
 
 /* ---------- pelanggan ---------- */
 const hCustomersList = c => all(c.env, `SELECT cu.*, COALESCE(s.cnt,0) AS orders, COALESCE(s.total,0) AS spent FROM customers cu LEFT JOIN (SELECT customer_id, COUNT(*) cnt, SUM(total) total FROM orders WHERE status!='batal' GROUP BY customer_id) s ON s.customer_id=cu.id ORDER BY cu.name`);

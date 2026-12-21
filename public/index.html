@@ -526,6 +526,10 @@ document.addEventListener("click", e => { const bp = $("#bpanel"); if (!bp || bp
 
 /* ============ menu Update (daftar pembaruan aplikasi) ============ */
 const UPDATES = [
+  ["21 Des 2026", "Produk master terkunci", [
+    "Produk yang dipakai di order aktif tidak bisa dihapus dari Master Produk; muncul pemberitahuan nomor invoice yang memakainya. Setelah order dihapus atau dibatalkan, produk bisa dihapus.",
+    "Produk di order aktif yang sebelumnya hilang dari Master otomatis ditambahkan kembali.",
+  ]],
   ["17 Des 2026", "Hapus refund", [
     "Nominal DP / pembayaran bisa diubah langsung dari invoice: klik tombol '✎ Ubah DP' (admin & kasir). Sisa tagihan dan status lunas dihitung ulang otomatis.",
     "Refund yang salah catat sekarang bisa dihapus: buka invoice, klik tombol '✕ Hapus refund' (admin & kasir). Penjualan dan kas kembali seperti sebelum refund.",
@@ -1197,7 +1201,7 @@ async function vMaster() {
     <td class="num">${isStaff() ? `<button class="btn sec sm" data-e="${p.id}">Edit</button> <button class="btn danger sm" data-d="${p.id}">Hapus</button>` : ""}</td></tr>`).join("")}</table></div>`
       : emptyBox("Master produk masih kosong. Buat order pertama dan ketik produknya, nanti otomatis tersimpan di sini ✿");
     $$("[data-e]").forEach(b => b.onclick = () => productForm(list.find(p => p.id === +b.dataset.e)));
-        $$("[data-d]").forEach(b => b.onclick = guard(async () => { if (confirm("Hapus produk dari master? Invoice lama tetap aman.")) { await api("DELETE", "/api/products/" + b.dataset.d); await refreshProducts(); vMaster(); } }));
+        $$("[data-d]").forEach(b => b.onclick = guard(async () => { if (confirm("Hapus produk dari master? Hanya bisa jika produk tidak dipakai di order aktif.")) { await api("DELETE", "/api/products/" + b.dataset.d); await refreshProducts(); vMaster(); } }));
   };
   $("#mQ").oninput = draw; $("#mC").onchange = draw; draw();
 }
