@@ -531,7 +531,7 @@ const UPDATES = [
     "Produk di order aktif yang sebelumnya hilang dari Master otomatis ditambahkan kembali.",
   ]],
   ["17 Des 2026", "Hapus refund", [
-    "Pembayaran yang salah catat (misalnya tertulis LUNAS padahal belum bayar) bisa dihapus lewat tombol '🗑 Hapus' di invoice.",
+    "Pembayaran yang salah catat (misalnya tertulis LUNAS padahal belum bayar) bisa dibatalkan lewat tombol '↺ Batalkan pembayaran' di invoice (invoice tidak terhapus).",
     "Nominal DP / pembayaran bisa diubah langsung dari invoice: klik tombol '✎ Ubah DP' (admin & kasir). Sisa tagihan dan status lunas dihitung ulang otomatis.",
     "Refund yang salah catat sekarang bisa dihapus: buka invoice, klik tombol '✕ Hapus refund' (admin & kasir). Penjualan dan kas kembali seperti sebelum refund.",
   ]],
@@ -1125,7 +1125,7 @@ const openInvoice = guard(async (id) => {
         ${o.status !== "batal" && o.status !== "selesai" ? `<button class="btn sec" id="iCancel">Batalkan</button>` : ""}
         ${o.status !== "batal" ? `<button class="btn sec" id="iIncident">⚠ Catat kesalahan kirim</button>` : ""}
         ${isStaff() && o.status !== "batal" && o.paid_amount - (o.refund || 0) > 0 ? `<button class="btn sec" id="iRefund">↩ Refund</button>` : ""}
-        ${isStaff() && o.status !== "batal" ? (o.payments || []).filter(p => p.kind !== "refund").map(p => `<button class="btn sec sm" data-payedit="${p.id}">✎ Ubah ${p.kind === "dp" ? "DP" : "pembayaran"} ${fmt(p.amount)}</button>`+`<button class="btn danger sm" data-paydel="${p.id}">🗑 Hapus</button>`).join("") : ""}
+        ${isStaff() && o.status !== "batal" ? (o.payments || []).filter(p => p.kind !== "refund").map(p => `<button class="btn sec sm" data-payedit="${p.id}">✎ Ubah ${p.kind === "dp" ? "DP" : "pembayaran"} ${fmt(p.amount)}</button>`+`<button class="btn sec sm" data-paydel="${p.id}">↺ Batalkan pembayaran ${fmt(p.amount)}</button>`).join("") : ""}
         ${isStaff() ? (o.payments || []).filter(p => p.kind === "refund").map(p => `<button class="btn danger sm" data-rfdel="${p.id}">✕ Hapus refund ${fmt(-p.amount)}</button>`).join("") : ""}
         ${isStaff() ? `<button class="btn danger sm" id="iDel">Hapus</button>` : ""}
       </div>`, "mid");
@@ -1147,8 +1147,8 @@ const openInvoice = guard(async (id) => {
     }));
     $$("[data-paydel]", m).forEach(b => b.onclick = guard(async () => {
       const p = o.payments.find(x => x.id === +b.dataset.paydel); if (!p) return;
-      if (!confirm(`Hapus pembayaran ${fmt(p.amount)} dari ${o.number}? Uang dianggap belum diterima, status dan sisa tagihan dihitung ulang.`)) return;
-      o = await api("DELETE", "/api/orders/" + o.id + "/payments/" + p.id); toast("Pembayaran dihapus"); if (S.view === "order") loadOrders(); refreshSummary(); draw();
+      if (!confirm(`Batalkan pembayaran ${fmt(p.amount)} dari ${o.number}? Invoice tidak ikut terhapus. Uang dianggap belum diterima, status dan sisa tagihan dihitung ulang.`)) return;
+      o = await api("DELETE", "/api/orders/" + o.id + "/payments/" + p.id); toast("Pembayaran dibatalkan"); if (S.view === "order") loadOrders(); refreshSummary(); draw();
     }));
     $$("[data-rfdel]", m).forEach(b => b.onclick = guard(async () => {
       const p = o.payments.find(x => x.id === +b.dataset.rfdel); if (!p) return;
