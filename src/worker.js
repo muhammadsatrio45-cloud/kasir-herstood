@@ -55,6 +55,10 @@ async function ensureInit(env) {
     const eCols = (await all(env, "PRAGMA table_info(expenses)")).map(r => r.name);
     if (!eCols.includes("incident_id")) await run(env, "ALTER TABLE expenses ADD COLUMN incident_id INTEGER");
     await run(env, "INSERT OR IGNORE INTO settings(key,value) SELECT 'gate_id', CAST(COALESCE(MAX(id),0) AS TEXT) FROM orders"); // order lama (sebelum aturan laba-saat-selesai) tetap diakui saat lunas
+    // index supaya query tidak membaca seluruh tabel (hemat kuota rows_read D1)
+    for (const ix of ["order_items(order_id)", "payments(order_id)", "orders(created_at)", "orders(status)", "orders(paid)", "incidents(status)", "inv_moves(inv_id)"]) {
+      try { await run(env, `CREATE INDEX IF NOT EXISTS idx_${ix.replace(/[^a-z_]/g, "_")} ON ${ix}`); } catch (e) { }
+    }
     // produk di order aktif harus selalu ada di master (isi ulang yang hilang)
     await run(env, "INSERT INTO products(name,category,price,cost,dp,stock,active,country,code) SELECT oi.name,'Umum',oi.price,oi.cost,oi.dp,NULL,1,oi.country,oi.code FROM order_items oi JOIN (SELECT MAX(i.id) mid FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status!='batal' AND i.inv_id IS NULL GROUP BY lower(i.name), i.code) x ON x.mid=oi.id WHERE NOT EXISTS(SELECT 1 FROM products p WHERE lower(p.name)=lower(oi.name) AND p.code=oi.code)");
     await env.DB.batch(Object.entries(DEFAULT_SETTINGS).map(([k, v]) => st(env, "INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", k, JSON.stringify(v))));
