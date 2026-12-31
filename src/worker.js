@@ -329,8 +329,8 @@ async function hCustomersSync(c) {
 async function hOrdersList(c) {
   const q = c.query, date = q.get("date") || "today", search = (q.get("q") || "").trim();
   const where = [], args = [];
-  if (date === "today") { where.push("date(created_at)=?"); args.push(todayWib()); }
-  else if (date !== "all" && date !== "") { where.push("date(created_at)=?"); args.push(date); }
+  if (date === "today") { where.push("created_at >= ? AND created_at < date(?, '+1 day')"); args.push(todayWib(), todayWib()); }
+  else if (date !== "all" && date !== "") { where.push("created_at >= ? AND created_at < date(?, '+1 day')"); args.push(date, date); }
   if (search) { where.push("(number LIKE ? OR customer_name LIKE ?)"); args.push(`%${search}%`, `%${search}%`); }
   const w = where.length ? " WHERE " + where.join(" AND ") : "";
   const orders = await all(c.env, `SELECT * FROM orders${w} ORDER BY id DESC LIMIT 500`, ...args);
@@ -541,22 +541,22 @@ const hPayrollDelete = async (c, id) => { await run(c.env, "DELETE FROM payroll 
 // rekap order berbentuk tabel (satu baris per produk)
 async function hOrderRows(c) {
   const t = todayWib(), d1 = c.query.get("from") || t.slice(0, 8) + "01", d2 = c.query.get("to") || t;
-  const rows = await all(c.env, "SELECT o.id,o.number,o.created_at,o.customer_name,o.type,o.status,o.paid,o.paid_amount,o.total,oi.name,oi.code,oi.country,oi.qty,oi.price,oi.dp,oi.cost FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE date(o.created_at) BETWEEN ? AND ? ORDER BY o.id DESC, oi.id LIMIT 5000", d1, d2);
+  const rows = await all(c.env, "SELECT o.id,o.number,o.created_at,o.customer_name,o.type,o.status,o.paid,o.paid_amount,o.total,oi.name,oi.code,oi.country,oi.qty,oi.price,oi.dp,oi.cost FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.created_at >= ? AND o.created_at < date(?, '+1 day') ORDER BY o.id DESC, oi.id LIMIT 5000", d1, d2);
   return rows;
 }
 
 /* ---------- laporan ---------- */
 async function reportData(env, d1, d2) {
-  const P = "status!='batal' AND date(created_at) BETWEEN ? AND ?";
+  const P = "status!='batal' AND created_at >= ? AND created_at < date(?, '+1 day')";
   const tot = await one(env, `SELECT COUNT(*) orders, COALESCE(SUM(total),0) revenue, COALESCE(SUM(paid_amount),0) paid_total, COALESCE(SUM(total-paid_amount),0) unpaid_total, COALESCE(SUM(CASE WHEN paid=0 AND paid_amount>0 THEN paid_amount ELSE 0 END),0) dp_total, COALESCE(SUM(discount),0) discount, COALESCE(SUM(tax),0) tax FROM orders WHERE ${P}`, d1, d2);
-  const J2 = "FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status!='batal' AND date(o.created_at) BETWEEN ? AND ?";
+  const J2 = "FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status!='batal' AND o.created_at >= ? AND o.created_at < date(?, '+1 day')";
   const [cogsR, expR, daily, top, byCountry, methods, cashiers] = await Promise.all([
     one(env, `SELECT COALESCE(SUM(oi.cost*oi.qty),0) v ${J2}`, d1, d2),
     one(env, "SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE date BETWEEN ? AND ?", d1, d2),
     all(env, `SELECT date(created_at) d, COUNT(*) orders, SUM(total) revenue FROM orders WHERE ${P} GROUP BY date(created_at) ORDER BY d`, d1, d2),
     all(env, `SELECT oi.code, oi.name, SUM(oi.qty) qty, SUM(oi.qty*oi.price) revenue ${J2} GROUP BY oi.code, lower(oi.name) ORDER BY qty DESC LIMIT 10`, d1, d2),
     all(env, `SELECT CASE WHEN oi.country='' THEN 'Tanpa negara' ELSE oi.country END country, COUNT(DISTINCT o.id) orders, SUM(oi.qty) qty, SUM(oi.qty*oi.price) revenue, SUM(oi.qty*oi.dp) dp, SUM(oi.qty*(oi.price-oi.cost)) margin ${J2} GROUP BY 1 ORDER BY revenue DESC`, d1, d2),
-    all(env, "SELECT p.method, COUNT(*) orders, SUM(p.amount) total FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.status!='batal' AND date(o.created_at) BETWEEN ? AND ? GROUP BY p.method", d1, d2),
+    all(env, "SELECT p.method, COUNT(*) orders, SUM(p.amount) total FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.status!='batal' AND o.created_at >= ? AND o.created_at < date(?, '+1 day') GROUP BY p.method", d1, d2),
     all(env, `SELECT cashier, COUNT(*) orders, SUM(total) total FROM orders WHERE ${P} GROUP BY cashier ORDER BY total DESC`, d1, d2),
   ]);
   const cogs = cogsR.v, exp = expR.v;
@@ -575,8 +575,8 @@ async function hDashboard(c) {
 const csvCell = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 async function hExportCsv(c) {
   const t = todayWib(), d1 = c.query.get("from") || t, d2 = c.query.get("to") || t;
-  const orders = await all(c.env, "SELECT * FROM orders WHERE date(created_at) BETWEEN ? AND ? ORDER BY id", d1, d2);
-  const items = await all(c.env, "SELECT * FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE date(created_at) BETWEEN ? AND ?)", d1, d2);
+  const orders = await all(c.env, "SELECT * FROM orders WHERE created_at >= ? AND created_at < date(?, '+1 day') ORDER BY id", d1, d2);
+  const items = await all(c.env, "SELECT * FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE created_at >= ? AND created_at < date(?, '+1 day'))", d1, d2);
   const lines = [["No Invoice", "Tanggal", "Pelanggan", "Tipe", "Status", "Lunas", "Metode", "Subtotal", "Diskon", "Pajak", "Total", "Dibayar", "Sisa", "Kasir", "Item"]];
   for (const o of orders) {
     const its = items.filter(i => i.order_id === o.id).map(i => `${i.country ? i.country + " " : ""}${i.name} x${i.qty}`).join("; ");

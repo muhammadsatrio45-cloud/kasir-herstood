@@ -527,7 +527,7 @@ document.addEventListener("click", e => { const bp = $("#bpanel"); if (!bp || bp
 /* ============ menu Update (daftar pembaruan aplikasi) ============ */
 const UPDATES = [
   ["30 Des 2026", "Hemat kuota database", [
-    "Penyegaran otomatis (order, ringkasan, lonceng) diperlambat dari 30 detik menjadi 2 menit, dan database diberi index, supaya kuota harian Cloudflare D1 tidak cepat habis.",
+    "Penyegaran otomatis (order, ringkasan, lonceng) diperlambat dari 30 detik menjadi 3 menit, filter tanggal dibuat memakai index, supaya kuota harian Cloudflare D1 tidak cepat habis.",
   ]],
   ["21 Des 2026", "Produk master terkunci", [
     "Produk yang dipakai di order aktif tidak bisa dihapus dari Master Produk; muncul pemberitahuan nomor invoice yang memakainya. Setelah order dihapus atau dibatalkan, produk bisa dihapus.",
@@ -638,7 +638,7 @@ async function start() {
   $("#bell").onclick = () => { const bp = $("#bpanel"); bp.hidden = !bp.hidden; if (!bp.hidden) { refreshNotif(); drawNotif(); } };
   NF.data = null; $("#bell").innerHTML = svg("bell") + '<span class="nbadge"></span>'; refreshNotif();
   clearInterval(S.timer);
-  S.timer = setInterval(() => { if (document.hidden || modalEl) return; if (S.view === "order") loadOrders(true); refreshSummary(); }, 120000);
+  S.timer = setInterval(() => { if (document.hidden || modalEl) return; if (S.view === "order") loadOrders(true); refreshSummary(); }, 180000);
   if (S.user.must_change) forcePassword();
 }
 function forcePassword() {
